@@ -54,6 +54,7 @@ class Product(models.Model):
     name = models.TextField(db_column="name")
     info = models.TextField(null=True, blank=True, db_column="info")
     price = models.IntegerField(db_column="price")
+    cost = models.IntegerField(default=0, db_column="cost")
     stock = models.IntegerField(db_column="stock")
     guarantee = models.IntegerField(db_column="guarantee")
 
@@ -103,10 +104,21 @@ class Composition(models.Model):
 class User(models.Model):
     """Tabla Users."""
 
+    ROLE_REPARTIDOR = "repartidor"
+    ROLE_CLIENTE = "cliente"
+    ROLE_ADMINISTRADOR = "administrador"
+    ROLE_CHOICES = [
+        (ROLE_REPARTIDOR, "Repartidor"),
+        (ROLE_CLIENTE, "Cliente"),
+        (ROLE_ADMINISTRADOR, "Administrador"),
+    ]
+
     user_id = models.AutoField(primary_key=True, db_column="user_id")
     name = models.TextField(unique=True, db_column="name")
     password = models.TextField(db_column="password")
-    role = models.TextField(db_column="role")
+    role = models.TextField(
+        choices=ROLE_CHOICES, default=ROLE_CLIENTE, db_column="role"
+    )
     purchases = models.IntegerField(default=0, db_column="purchases")
     distance = models.IntegerField(null=True, blank=True, db_column="distance")
 
@@ -164,6 +176,12 @@ class Delivery(models.Model):
         db_column="customer_id",
         related_name="deliveries",
     )
+    driver = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        db_column="driver_id",
+        related_name="driver_deliveries",
+    )
     pay_method = models.TextField(null=True, blank=True, db_column="pay_method")
     state = models.TextField(db_column="state")
     datetime = models.DateTimeField(db_column="datetime")
@@ -190,8 +208,6 @@ class Purchase(models.Model):
     delivery = models.ForeignKey(
         Delivery,
         on_delete=models.CASCADE,
-        null=True,
-        blank=True,
         db_column="delivery_id",
         related_name="purchases",
     )
@@ -211,3 +227,118 @@ class Purchase(models.Model):
 
     def __str__(self):
         return f"Delivery #{self.delivery_id} - Product #{self.product_id} (x{self.amount})"
+
+
+class DeliveryError(models.Model):
+    """Tabla Delivery_errors."""
+
+    delivery = models.ForeignKey(
+        Delivery,
+        on_delete=models.CASCADE,
+        db_column="delivery_id",
+        related_name="delivery_errors",
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        db_column="product_id",
+        related_name="delivery_errors",
+    )
+    damaged = models.BooleanField(default=False, db_column="damaged")
+    incorrect = models.BooleanField(default=False, db_column="incorrect")
+
+    class Meta:
+        db_table = "delivery_errors"
+        verbose_name = "Delivery Error"
+        verbose_name_plural = "Delivery Errors"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["delivery", "product"],
+                name="pk_delivery_errors_delivery_product",
+            )
+        ]
+        ordering = ["delivery_id", "product_id"]
+
+    def __str__(self):
+        return (
+            f"Delivery #{self.delivery_id} - Product #{self.product_id} "
+            f"(damaged={self.damaged}, incorrect={self.incorrect})"
+        )
+
+
+class FailedPurchase(models.Model):
+    """Tabla Failed_purchases para registro de compras fallidas / rechazo de pagos."""
+
+    ERROR_USUARIO = "usuario"
+    ERROR_SISTEMA = "sistema"
+    ERROR_SOURCE_CHOICES = [
+        (ERROR_USUARIO, "Error de Usuario"),
+        (ERROR_SISTEMA, "Error de Sistema"),
+    ]
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column="user_id",
+        related_name="failed_purchases",
+    )
+    delivery = models.ForeignKey(
+        Delivery,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column="delivery_id",
+        related_name="failed_purchases",
+    )
+    error_source = models.TextField(
+        choices=ERROR_SOURCE_CHOICES,
+        default=ERROR_SISTEMA,
+        db_column="error_source",
+    )
+    reason = models.TextField(db_column="reason")
+    amount = models.IntegerField(default=0, db_column="amount")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+
+    class Meta:
+        db_table = "failed_purchases"
+        verbose_name = "Failed Purchase"
+        verbose_name_plural = "Failed Purchases"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"FailedPurchase #{self.id} ({self.error_source}: {self.reason})"
+
+
+class Sesion(models.Model):
+    """Tabla Sesiones para KPI de tiempo de respuesta por usuario."""
+
+    sesion_id = models.AutoField(primary_key=True, db_column="sesion_id")
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        db_column="user_id",
+        related_name="sesiones",
+    )
+    started_at = models.DateTimeField(auto_now_add=True, db_column="started_at")
+    ended_at = models.DateTimeField(null=True, blank=True, db_column="ended_at")
+    is_active = models.BooleanField(default=True, db_column="is_active")
+    response_times = models.TextField(default="[]", db_column="response_times")
+    request_count = models.IntegerField(default=0, db_column="request_count")
+    total_response_time_ms = models.FloatField(
+        default=0.0, db_column="total_response_time_ms"
+    )
+    avg_response_time_ms = models.FloatField(
+        default=0.0, db_column="avg_response_time_ms"
+    )
+
+    class Meta:
+        db_table = "sesiones"
+        verbose_name = "Sesión"
+        verbose_name_plural = "Sesiones"
+        ordering = ["-started_at"]
+
+    def __str__(self):
+        estado = "Activa" if self.is_active else "Cerrada"
+        return f"Sesión #{self.sesion_id} - {self.user.name} ({estado})"

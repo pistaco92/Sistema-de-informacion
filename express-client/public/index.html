@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sísifo - Testing de Endpoints y KPI de Sesiones</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; color: #e2e8f0; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .badge.active { border-color: var(--success); color: #6ee7b7; }
+    .badge.inactive { border-color: var(--muted); color: var(--muted); }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+    }
+    textarea { width: 100%; font-family: monospace; min-height: 70px; }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: var(--surface-2); border: 1px solid var(--border); }
+    button.secondary:hover { background: #334155; }
+    button.success { background: var(--success); color: #052e16; }
+    button.success:hover { background: #059669; color: #fff; }
+    button.danger { background: var(--danger); }
+    button.danger:hover { background: #dc2626; }
+    button.warning { background: var(--warning); color: #1c1917; }
+    button.warning:hover { background: #d97706; color: #fff; }
+    .endpoint-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .table-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; }
+    .status-pill {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 0.78rem;
+    }
+    .s-2xx { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .s-4xx { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .s-5xx { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-width: 360px;
+      max-height: 90px;
+      overflow-y: auto;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Sísifo — Testing de Endpoints y Captura de Sesiones</h1>
+        <div class="muted">Estimula los endpoints del backend Django y observa los tiempos registrados.</div>
+      </div>
+      <div id="sessionBadge" class="badge inactive">Sin sesión activa</div>
+    </header>
+
+    <!-- Panel de Sesión -->
+    <section class="card">
+      <h2>1. Control de Sesión (KPI por Usuario)</h2>
+      <div class="row">
+        <input id="username" type="text" placeholder="Usuario (name)" value="tester" />
+        <input id="password" type="password" placeholder="Contraseña" value="1234" />
+        <button class="secondary" onclick="createTestUser()">Crear usuario prueba</button>
+        <button class="success" onclick="login()">Iniciar Sesión (POST /auth/login)</button>
+        <button class="danger" onclick="logout()">Cerrar Sesión (POST /auth/logout)</button>
+      </div>
+    </section>
+
+    <!-- Estimulación de Endpoints -->
+    <section class="card">
+      <h2>2. Estimular Endpoints</h2>
+      <div class="endpoint-grid" style="margin-bottom: 14px;">
+        <button onclick="callEndpoint('GET', '/health')">GET /health</button>
+        <button onclick="callEndpoint('GET', '/categories')">GET /categories</button>
+        <button onclick="callEndpoint('GET', '/suppliers')">GET /suppliers</button>
+        <button onclick="callEndpoint('GET', '/products')">GET /products</button>
+        <button onclick="callEndpoint('GET', '/compositions')">GET /compositions</button>
+        <button onclick="callEndpoint('GET', '/users')">GET /users</button>
+        <button onclick="callEndpoint('GET', '/ratings')">GET /ratings</button>
+        <button onclick="callEndpoint('GET', '/deliveries')">GET /deliveries</button>
+        <button onclick="callEndpoint('GET', '/purchases')">GET /purchases</button>
+        <button onclick="callEndpoint('GET', '/delivery-errors')">GET /delivery-errors</button>
+        <button onclick="callEndpoint('GET', '/sesiones')">GET /sesiones</button>
+        <button class="success" onclick="callEndpoint('GET', '/kpis/transaction-error-rate')">GET /kpis/transaction-error-rate</button>
+        <button class="success" onclick="callEndpoint('GET', '/kpis/user-response-latency')">GET /kpis/user-response-latency</button>
+        <button class="warning" onclick="runBurst()">Simular ráfaga (todos los GET)</button>
+      </div>
+
+      <details>
+        <summary class="muted" style="cursor: pointer;">Petición personalizada (POST / PUT / PATCH / DELETE)</summary>
+        <div class="row" style="margin-top: 10px;">
+          <select id="customMethod">
+            <option value="POST">POST</option>
+            <option value="GET">GET</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <input id="customPath" type="text" value="/categories" style="min-width: 220px;" />
+          <button onclick="sendCustom()">Enviar</button>
+        </div>
+        <div style="margin-top: 8px;">
+          <textarea id="customBody">{"name": "Categoria Prueba"}</textarea>
+        </div>
+      </details>
+    </section>
+
+    <!-- Tabla de Logs Registrados -->
+    <section class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+        <h2 style="margin: 0;">3. Logs Registrados</h2>
+        <div class="row">
+          <button class="secondary" onclick="loadLogs()">Refrescar Logs</button>
+          <button class="danger" onclick="clearLogs()">Limpiar Logs</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Método</th>
+              <th>Endpoint</th>
+              <th>Status</th>
+              <th>Tiempo Backend</th>
+              <th>Tiempo Total</th>
+              <th>Sesión ID</th>
+              <th>Respuesta</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody">
+            <tr><td colspan="8" class="muted">Aún no hay logs registrados.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tabla KPI Sesiones -->
+    <section class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+        <h2 style="margin: 0;">4. Tabla Sesiones (KPI en DuckDB)</h2>
+        <button class="secondary" onclick="loadSesiones()">Refrescar Sesiones</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sesión ID</th>
+              <th>Usuario</th>
+              <th>Estado</th>
+              <th>Requests</th>
+              <th>Promedio (ms)</th>
+              <th>Total (ms)</th>
+              <th>Tiempos capturados</th>
+            </tr>
+          </thead>
+          <tbody id="sesionesBody">
+            <tr><td colspan="7" class="muted">Haz clic en "Refrescar Sesiones" o ejecuta una petición.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let activeSession = JSON.parse(localStorage.getItem("sisifo_session") || "null");
+
+    function updateSessionUI() {
+      const badge = document.getElementById("sessionBadge");
+      if (activeSession?.sesion_id) {
+        badge.className = "badge active";
+        badge.textContent = `Sesión #${activeSession.sesion_id} (${activeSession.name})`;
+      } else {
+        badge.className = "badge inactive";
+        badge.textContent = "Sin sesión activa";
+      }
+    }
+
+    async function apiFetch(method, path, body) {
+      const headers = {};
+      if (activeSession?.sesion_id) {
+        headers["X-Session-Id"] = String(activeSession.sesion_id);
+      }
+      const options = { method, headers };
+      if (body !== undefined && method !== "GET" && method !== "HEAD") {
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, options);
+      const data = res.status === 204 ? null : await res.json().catch(() => null);
+      return { status: res.status, data };
+    }
+
+    async function callEndpoint(method, path, body) {
+      const result = await apiFetch(method, path, body);
+      await loadLogs();
+      if (path !== "/sesiones") {
+        await loadSesiones();
+      }
+      return result;
+    }
+
+    async function createTestUser() {
+      const name = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+      await callEndpoint("POST", "/users", {
+        name,
+        password,
+        role: "customer",
+        purchases: 0,
+      });
+    }
+
+    async function login() {
+      const name = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+      const { status, data } = await apiFetch("POST", "/auth/login", { name, password });
+      if (status === 200 && data?.sesion_id) {
+        activeSession = { sesion_id: data.sesion_id, name: data.name };
+        localStorage.setItem("sisifo_session", JSON.stringify(activeSession));
+        updateSessionUI();
+      }
+      await loadLogs();
+      await loadSesiones();
+    }
+
+    async function logout() {
+      const { status } = await apiFetch("POST", "/auth/logout", {});
+      if (status === 200 || status === 404 || status === 400) {
+        activeSession = null;
+        localStorage.removeItem("sisifo_session");
+        updateSessionUI();
+      }
+      await loadLogs();
+      await loadSesiones();
+    }
+
+    async function runBurst() {
+      const paths = [
+        "/health",
+        "/categories",
+        "/suppliers",
+        "/products",
+        "/compositions",
+        "/users",
+        "/ratings",
+        "/deliveries",
+        "/purchases",
+        "/delivery-errors",
+      ];
+      for (const path of paths) {
+        await apiFetch("GET", path);
+      }
+      await loadLogs();
+      await loadSesiones();
+    }
+
+    async function sendCustom() {
+      const method = document.getElementById("customMethod").value;
+      const path = document.getElementById("customPath").value.trim();
+      let body;
+      if (!["GET", "DELETE"].includes(method)) {
+        try {
+          body = JSON.parse(document.getElementById("customBody").value);
+        } catch {
+          alert("El JSON del cuerpo no es válido.");
+          return;
+        }
+      }
+      await callEndpoint(method, path, body);
+    }
+
+    function statusClass(status) {
+      if (status >= 200 && status < 300) return "s-2xx";
+      if (status >= 400 && status < 500) return "s-4xx";
+      return "s-5xx";
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    async function loadLogs() {
+      const res = await fetch("/logs");
+      const { logs } = await res.json();
+      const tbody = document.getElementById("logsBody");
+      if (!logs || logs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="muted">Aún no hay logs registrados.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = logs
+        .map((log) => {
+          const timeStr = new Date(log.timestamp).toLocaleTimeString();
+          const respText = escapeHtml(JSON.stringify(log.response));
+          return `
+            <tr>
+              <td class="mono">${timeStr}</td>
+              <td class="mono">${escapeHtml(log.method)}</td>
+              <td class="mono">${escapeHtml(log.endpoint)}</td>
+              <td><span class="status-pill ${statusClass(log.status)}">${log.status}</span></td>
+              <td class="mono">${escapeHtml(log.backendTime)}</td>
+              <td class="mono">${log.clientDurationMs}ms</td>
+              <td class="mono">${log.sessionId ?? "-"}</td>
+              <td><pre>${respText}</pre></td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    async function clearLogs() {
+      await fetch("/logs", { method: "DELETE" });
+      await loadLogs();
+    }
+
+    async function loadSesiones() {
+      try {
+        const res = await fetch("/sesiones");
+        if (!res.ok) return;
+        const data = await res.json();
+        const rows = Array.isArray(data) ? data : data.results || [];
+        const tbody = document.getElementById("sesionesBody");
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="muted">No hay sesiones registradas en DuckDB.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows
+          .map((s) => `
+            <tr>
+              <td class="mono">#${s.sesion_id}</td>
+              <td>${escapeHtml(s.user_name || s.user)}</td>
+              <td>
+                <span class="status-pill ${s.is_active ? "s-2xx" : "s-4xx"}">
+                  ${s.is_active ? "Activa" : "Cerrada"}
+                </span>
+              </td>
+              <td class="mono">${s.request_count}</td>
+              <td class="mono">${s.avg_response_time_ms} ms</td>
+              <td class="mono">${s.total_response_time_ms} ms</td>
+              <td class="mono"><pre>${escapeHtml(JSON.stringify(s.response_times))}</pre></td>
+            </tr>
+          `)
+          .join("");
+      } catch {
+        // Ignorar si el backend aún no está levantado
+      }
+    }
+
+    updateSessionUI();
+    loadLogs();
+    loadSesiones();
+  </script>
+</body>
+</html>

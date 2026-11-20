@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sisifo-pod
+  labels:
+    app: sisifo
+spec:
+  containers:
+    - name: redis
+      image: localhost/sisifo-redis:latest
+      ports:
+        - containerPort: 6379
+      volumeMounts:
+        - name: redis-data
+          mountPath: /data
+
+    - name: duckdb
+      image: localhost/sisifo-duckdb:latest
+      env:
+        - name: DUCKDB_PATH
+          value: /data/sisifo.duckdb
+      volumeMounts:
+        - name: duckdb-data
+          mountPath: /data
+
+    - name: django
+      image: localhost/sisifo-django:latest
+      ports:
+        - containerPort: 8000
+          hostPort: 8000
+      env:
+        - name: DUCKDB_PATH
+          value: /data/sisifo.duckdb
+        - name: REDIS_URL
+          value: redis://127.0.0.1:6379/1
+        - name: DJANGO_DEBUG
+          value: "1"
+      volumeMounts:
+        - name: duckdb-data
+          mountPath: /data
+
+    - name: express
+      image: localhost/sisifo-express:latest
+      ports:
+        - containerPort: 3000
+          hostPort: 3000
+      env:
+        - name: PORT
+          value: "3000"
+        - name: BACKEND_URL
+          value: http://127.0.0.1:8000/api
+
+    - name: react-admin
+      image: localhost/sisifo-react-admin:latest
+      ports:
+        - containerPort: 8080
+          hostPort: 8080
+
+  volumes:
+    - name: duckdb-data
+      persistentVolumeClaim:
+        claimName: sisifo-duckdb-data
+    - name: redis-data
+      persistentVolumeClaim:
+        claimName: sisifo-redis-data

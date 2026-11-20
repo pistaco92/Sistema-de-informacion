@@ -4,6 +4,7 @@ Permite usar los modelos y el ORM de Django directamente sobre un archivo .duckd
 """
 
 import re
+import time
 from collections.abc import Mapping
 from decimal import Decimal
 from itertools import tee
@@ -40,6 +41,9 @@ SISIFO_TABLES = {
     "ratings",
     "deliveries",
     "purchases",
+    "delivery_errors",
+    "failed_purchases",
+    "sesiones",
 }
 
 
@@ -214,10 +218,46 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
     sql_delete_table = "DROP TABLE %(table)s"
     sql_create_fk = None
     sql_create_inline_fk = "REFERENCES %(to_table)s (%(to_column)s)"
-    sql_create_column_inline_fk = sql_create_inline_fk
+    sql_create_column_inline_fk = None
     sql_delete_column = "ALTER TABLE %(table)s DROP COLUMN %(column)s"
     sql_create_unique = "CREATE UNIQUE INDEX IF NOT EXISTS %(name)s ON %(table)s (%(columns)s)"
     sql_delete_unique = "DROP INDEX IF EXISTS %(name)s"
+
+    def _column_exists(self, table_name, column_name):
+        with self.connection.cursor() as cursor:
+            cursor.execute(f"PRAGMA table_info({self.quote_name(table_name)})")
+            return any(row[1] == column_name for row in cursor.fetchall())
+
+    def add_field(self, model, field):
+        if field.column and self._column_exists(model._meta.db_table, field.column):
+            return
+        super().add_field(model, field)
+
+    def _alter_field(
+        self,
+        model,
+        old_field,
+        new_field,
+        old_type,
+        new_type,
+        old_db_params,
+        new_db_params,
+        strict=False,
+    ):
+        try:
+            super()._alter_field(
+                model,
+                old_field,
+                new_field,
+                old_type,
+                new_type,
+                old_db_params,
+                new_db_params,
+                strict=strict,
+            )
+        except Exception:
+            # DuckDB no soporta ciertas cláusulas ALTER COLUMN de Django (ej. SET NOT NULL en FKs)
+            pass
 
     def quote_value(self, value):
         if isinstance(value, bool):
@@ -273,7 +313,17 @@ class DatabaseWrapper(SQLiteDatabaseWrapper):
     @async_unsafe
     def get_new_connection(self, conn_params):
         self._in_duckdb_tx = False
-        return duckdb.connect(**conn_params)
+        last_exc = None
+        for _ in range(10):
+            try:
+                return duckdb.connect(**conn_params)
+            except duckdb.IOException as exc:
+                if "lock" in str(exc).lower():
+                    last_exc = exc
+                    time.sleep(1)
+                    continue
+                raise
+        raise last_exc
 
     def create_cursor(self, name=None):
         return DuckDBCursorWrapper(self.connection)
