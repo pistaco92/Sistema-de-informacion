@@ -1,23 +1,24 @@
-import duckdb
-from django.contrib.auth import authenticate
-from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.db import connection
-from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .cart import (
+from .kpis import KPI_REGISTRY, record_daily_visit
+from .use_cases import (
+    AuthUseCaseError,
+    CartUseCaseError,
     add_cart_item,
+    authenticate_and_open_session,
     build_cart_response,
     clear_cart,
+    close_active_session,
+    register_user,
     remove_cart_item,
     resolve_cart_user,
     update_cart_item,
 )
-from .kpis import KPI_REGISTRY, record_daily_visit, record_out_of_stock_event
 
 from .models import (
     Category,
@@ -161,45 +162,41 @@ class SesionViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 @api_view(["POST"])
+def signup_view(request):
+    """RF 1: Registra un usuario nuevo acorde a su rol (cliente, repartidor, administrador)."""
+    try:
+        user = register_user(
+            name=request.data.get("name"),
+            password=request.data.get("password"),
+            role=request.data.get("role", User.ROLE_CLIENTE),
+            distance=request.data.get("distance"),
+        )
+    except AuthUseCaseError as exc:
+        return Response({"detail": exc.detail}, status=exc.status_code)
+
+    return Response(
+        {
+            "user_id": user.user_id,
+            "name": user.name,
+            "role": user.role,
+            "purchases": user.purchases,
+            "distance": user.distance,
+        },
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
 def login_view(request):
-    """Inicia sesión para un usuario y abre un registro en Sesiones."""
-    name = request.data.get("name")
-    password = request.data.get("password")
-
-    if not name or not password:
-        return Response(
-            {"detail": "Se requieren los campos 'name' y 'password'."},
-            status=status.HTTP_400_BAD_REQUEST,
+    """RF 1: Inicia sesión para un usuario y abre un registro en Sesiones."""
+    try:
+        user, sesion = authenticate_and_open_session(
+            name=request.data.get("name"),
+            password=request.data.get("password"),
         )
+    except AuthUseCaseError as exc:
+        return Response({"detail": exc.detail}, status=exc.status_code)
 
-    user = User.objects.filter(name=name).first()
-    if user is None:
-        auth_user = authenticate(username=name, password=password)
-        if auth_user is not None:
-            role = (
-                User.ROLE_ADMINISTRADOR
-                if (auth_user.is_superuser or auth_user.is_staff)
-                else User.ROLE_CLIENTE
-            )
-            user = User.objects.create(
-                name=auth_user.username,
-                password=auth_user.password,
-                role=role,
-                purchases=0,
-            )
-        else:
-            return Response(
-                {"detail": "Credenciales inválidas."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-    elif not (user.password == password or check_password(password, user.password)):
-        return Response(
-            {"detail": "Credenciales inválidas."},
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
-
-    sesion = Sesion.objects.create(user=user, is_active=True)
-    record_daily_visit()
     request.session["sesion_id"] = sesion.sesion_id
     request.session["sisifo_user_id"] = user.user_id
 
@@ -217,28 +214,17 @@ def login_view(request):
 
 @api_view(["POST"])
 def logout_view(request):
-    """Cierra la sesión activa y detiene el registro de tiempos de respuesta."""
+    """RF 1: Cierra la sesión activa y detiene el registro de tiempos de respuesta."""
     sesion_id = request.session.get("sesion_id") or request.META.get(
         "HTTP_X_SESSION_ID"
     )
+    try:
+        sesion = close_active_session(sesion_id)
+    except AuthUseCaseError as exc:
+        if exc.status_code == 404:
+            request.session.flush()
+        return Response({"detail": exc.detail}, status=exc.status_code)
 
-    if not sesion_id:
-        return Response(
-            {"detail": "No hay una sesión activa asociada."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    sesion = Sesion.objects.filter(sesion_id=sesion_id, is_active=True).first()
-    if sesion is None:
-        request.session.flush()
-        return Response(
-            {"detail": "La sesión no existe o ya fue cerrada."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    sesion.is_active = False
-    sesion.ended_at = timezone.now()
-    sesion.save(update_fields=["is_active", "ended_at"])
     request.session.flush()
 
     return Response(
@@ -339,7 +325,7 @@ def cart_detail_view(request, user_id=None):
 
 @api_view(["POST"])
 def cart_add_item_view(request, user_id=None):
-    """Agrega un producto al carrito permanente del usuario en Redis."""
+    """RF 2.2: Agrega un producto al carrito permanente del usuario en Redis."""
     user = resolve_cart_user(request, user_id=user_id)
     if user is None:
         return Response(
@@ -347,46 +333,22 @@ def cart_add_item_view(request, user_id=None):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    product_id = request.data.get("product_id")
-    amount = request.data.get("amount", 1)
-    replace = bool(request.data.get("replace", False))
-
     try:
-        product_id = int(product_id)
-        amount = int(amount)
-    except (TypeError, ValueError):
-        return Response(
-            {"detail": "'product_id' y 'amount' deben ser enteros válidos."},
-            status=status.HTTP_400_BAD_REQUEST,
+        cart_data = add_cart_item(
+            user=user,
+            product_id=request.data.get("product_id"),
+            amount=request.data.get("amount", 1),
+            replace=bool(request.data.get("replace", False)),
         )
+    except CartUseCaseError as exc:
+        return Response({"detail": exc.detail}, status=exc.status_code)
 
-    if amount <= 0:
-        return Response(
-            {"detail": "'amount' debe ser mayor a 0."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    product = Product.objects.filter(product_id=product_id).first()
-    if product is None:
-        return Response(
-            {"detail": f"Producto #{product_id} no encontrado."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    if product.stock <= 0 or product.stock < amount:
-        record_out_of_stock_event()
-        return Response(
-            {"detail": f"Stock insuficiente para '{product.name}' (disponible: {product.stock})."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    cart_data = add_cart_item(user, product, amount, replace=replace)
     return Response(cart_data, status=status.HTTP_200_OK)
 
 
 @api_view(["PATCH", "DELETE"])
 def cart_item_detail_view(request, product_id, user_id=None):
-    """Actualiza la cantidad o elimina un producto del carrito en Redis."""
+    """RF 2.2: Actualiza la cantidad o elimina un producto del carrito en Redis."""
     user = resolve_cart_user(request, user_id=user_id)
     if user is None:
         return Response(
@@ -399,18 +361,12 @@ def cart_item_detail_view(request, product_id, user_id=None):
             remove_cart_item(user, product_id), status=status.HTTP_200_OK
         )
 
-    amount = request.data.get("amount")
     try:
-        amount = int(amount)
-    except (TypeError, ValueError):
-        return Response(
-            {"detail": "'amount' debe ser un entero válido."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        cart_data = update_cart_item(user, product_id, request.data.get("amount"))
+    except CartUseCaseError as exc:
+        return Response({"detail": exc.detail}, status=exc.status_code)
 
-    return Response(
-        update_cart_item(user, product_id, amount), status=status.HTTP_200_OK
-    )
+    return Response(cart_data, status=status.HTTP_200_OK)
 
 
 @api_view(["POST"])

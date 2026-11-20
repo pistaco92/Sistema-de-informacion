@@ -17,6 +17,7 @@ const CRUD_RESOURCES = [
 
 // Endpoints de estado y autenticación
 router.get("/health", proxyHandler("/health/"));
+router.post("/auth/signup", proxyHandler("/auth/signup/"));
 router.post("/auth/login", proxyHandler("/auth/login/"));
 router.post("/auth/logout", proxyHandler("/auth/logout/"));
 

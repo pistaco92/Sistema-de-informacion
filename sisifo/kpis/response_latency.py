@@ -117,6 +117,15 @@ def calculate_user_response_latency(start_date=None, end_date=None):
         else 0.0
     )
 
+    if total_requests == 0:
+        goal_status = "no_data"
+    elif global_avg_ms <= 1500.0:
+        goal_status = "stretch"
+    elif global_avg_ms <= 3000.0:
+        goal_status = "on_target"
+    else:
+        goal_status = "above_target"
+
     return {
         "kpi": "user_response_latency",
         "period": {
@@ -127,5 +136,11 @@ def calculate_user_response_latency(start_date=None, end_date=None):
         "active_sessions": active_sessions,
         "total_requests": total_requests,
         "global_avg_response_time_ms": global_avg_ms,
+        "goals": {
+            "target_max_ms": 3000.0,
+            "stretch_max_ms": 1500.0,
+            "benchmark_range_ms": "2500 - 3500",
+            "status": goal_status,
+        },
         "by_user": users_summary,
     }

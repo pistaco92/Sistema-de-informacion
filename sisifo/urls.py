@@ -21,6 +21,7 @@ from .views import (
     kpis_index,
     login_view,
     logout_view,
+    signup_view,
     track_visit_view,
 )
 
@@ -39,6 +40,7 @@ router.register(r"sesiones", SesionViewSet, basename="sesion")
 
 urlpatterns = [
     path("health/", health_check, name="health-check"),
+    path("auth/signup/", signup_view, name="auth-signup"),
     path("auth/login/", login_view, name="auth-login"),
     path("auth/logout/", logout_view, name="auth-logout"),
     path("kpis/", kpis_index, name="kpi-index"),

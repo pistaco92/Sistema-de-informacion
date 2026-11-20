@@ -127,6 +127,22 @@ class AuthEndpointTests(TestCase):
         self.assertEqual(response.data["role"], "cliente")
         self.assertTrue(User.objects.filter(name="Usuario2").exists())
 
+    def test_signup_creates_hashed_user_with_role(self):
+        response = self.client.post(
+            "/api/auth/signup/",
+            {"name": "NuevoRepartidor", "password": "secret", "role": "repartidor"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["role"], "repartidor")
+
+        login_resp = self.client.post(
+            self.login_url,
+            {"name": "NuevoRepartidor", "password": "secret"},
+            format="json",
+        )
+        self.assertEqual(login_resp.status_code, 200)
+
 
 @override_settings(
     CACHES={
