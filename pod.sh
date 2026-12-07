@@ -44,6 +44,14 @@ logs() {
     podman logs -f "${POD_NAME}-${container}"
 }
 
+start() {
+    podman pod start "${POD_NAME}"
+}
+
+stop() {
+    podman pod stop "${POD_NAME}"
+}
+
 case "${1:-}" in
     build)
         build_images
@@ -60,8 +68,14 @@ case "${1:-}" in
     logs)
         logs "${2:-django}"
         ;;
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
     *)
-        echo "Uso: $0 {build|up|down|status|logs [django|duckdb|redis|express|react-admin]}"
+        echo "Uso: $0 {build|up|down|status|logs|start|stop [django|duckdb|redis|express|react-admin]}"
         exit 1
         ;;
 esac
