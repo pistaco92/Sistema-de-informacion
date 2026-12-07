@@ -11,33 +11,6 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name="product",
-            name="cost",
-            field=models.IntegerField(db_column="cost", default=0),
-        ),
-        migrations.AddField(
-            model_name="delivery",
-            name="driver",
-            field=models.ForeignKey(
-                db_column="driver_id",
-                default=1,
-                on_delete=django.db.models.deletion.CASCADE,
-                related_name="driver_deliveries",
-                to="sisifo.user",
-            ),
-            preserve_default=False,
-        ),
-        migrations.AlterField(
-            model_name="purchase",
-            name="delivery",
-            field=models.ForeignKey(
-                db_column="delivery_id",
-                on_delete=django.db.models.deletion.CASCADE,
-                related_name="purchases",
-                to="sisifo.delivery",
-            ),
-        ),
         migrations.CreateModel(
             name="DeliveryError",
             fields=[
