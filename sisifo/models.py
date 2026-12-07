@@ -223,6 +223,12 @@ class Purchase(models.Model):
         db_table = "purchases"
         verbose_name = "Purchase"
         verbose_name_plural = "Purchases"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["delivery", "product"],
+                name="pk_purchases_delivery_product",
+            )
+        ]
         ordering = ["id"]
 
     def __str__(self):
@@ -342,3 +348,30 @@ class Sesion(models.Model):
     def __str__(self):
         estado = "Activa" if self.is_active else "Cerrada"
         return f"Sesión #{self.sesion_id} - {self.user.name} ({estado})"
+
+class WebResponse(models.Model):
+    """Tabla WebResponse para KPI de tiempo de respuesta por usuario."""
+    customer = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        primary_key=True,
+        db_column="customer_id",
+        related_name="web_response",
+    )
+
+    mean_response_time = models.IntegerField(
+        default=0, db_column="mean_response_time"
+    )
+    sessions = models.IntegerField(default=0, db_column="sessions")
+
+    class Meta:
+        db_table = "web_responses"
+        verbose_name = "Web Response"
+        verbose_name_plural = "Web Responses"
+        ordering = ["customer_id"]
+    
+    def __str__(self):
+        return (
+            f"Cliente #{self.customer_id} - Tiempo medio de respuesta: {self.mean_response_time} ms, "
+            f"en {self.sessions} sesiones"
+        )
