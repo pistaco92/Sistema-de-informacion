@@ -23,10 +23,10 @@ def _cart_key(user_id):
 
 def resolve_cart_user(request, user_id=None):
     """
-    Resuelve el usuario dueño del carrito a partir de:
-    1. user_id explícito (URL, query param o body)
-    2. sisifo_user_id en la sesión HTTP de Django
-    3. Cabecera X-Session-Id asociada a una Sesion
+    Resuelve el usuario dueño del carrito priorizando:
+    1. Cabecera X-Session-Id (sesión explícita del cliente en el frontend)
+    2. user_id explícito (URL, query param o body)
+    3. sisifo_user_id en la sesión HTTP de Django
     """
     candidate_id = (
         user_id
@@ -36,20 +36,20 @@ def resolve_cart_user(request, user_id=None):
 
     if not candidate_id and hasattr(request, "session"):
         candidate_id = request.session.get("sisifo_user_id")
-
-    if not candidate_id:
-        sesion_id = request.META.get("HTTP_X_SESSION_ID")
-        if sesion_id:
-            try:
-                sesion = Sesion.objects.filter(sesion_id=int(sesion_id)).first()
-                if sesion is not None:
-                    candidate_id = sesion.user_id
-            except (TypeError, ValueError):
-                pass
-
+    
     if not candidate_id:
         return None
 
+    sesion_id = request.META.get("HTTP_X_SESSION_ID")
+    if sesion_id:
+        try:
+            sesion = Sesion.objects.filter(sesion_id=int(sesion_id)).first()
+            if sesion is not None:
+                resolved = User.objects.filter(user_id=sesion.user_id).first()
+                if resolved is not None:
+                    return resolved
+        except (TypeError, ValueError):
+            pass
     try:
         return User.objects.filter(user_id=int(candidate_id)).first()
     except (TypeError, ValueError):

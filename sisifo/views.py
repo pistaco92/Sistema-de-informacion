@@ -1,14 +1,16 @@
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.utils.dateparse import parse_date
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from django.contrib.auth.hashers import make_password
 
 from .kpis import KPI_REGISTRY, record_daily_visit
 from .use_cases import (
     AuthUseCaseError,
     CartUseCaseError,
+    CheckoutUseCaseError,
     add_cart_item,
     authenticate_and_open_session,
     build_cart_response,
@@ -18,6 +20,7 @@ from .use_cases import (
     remove_cart_item,
     resolve_cart_user,
     update_cart_item,
+    checkout_cart,
 )
 
 from .models import (
@@ -375,5 +378,88 @@ def track_visit_view(request):
     today_visits = record_daily_visit()
     return Response(
         {"today_visits": today_visits, "ttl_seconds": 86400},
+        status=status.HTTP_200_OK,
+    )
+
+@api_view(["POST"])
+def cart_checkout_view(request, user_id=None):
+    """RF 2.2 / RF 2.3: Confirma la compra del carrito en Redis y asigna repartidor."""
+    if not user_id: user_id = request.data.get("user_id")
+    user = resolve_cart_user(request, user_id=user_id)
+    try:
+        result = checkout_cart(
+            user=user,
+            pay_method=request.data.get("pay_method"),
+            selected_items=request.data.get("items"),
+            distance_meters=request.data.get("distance_meters"),
+            card_number=request.data.get("card_number", ""),
+            expiry_date=request.data.get("expiry_date", ""),
+            cvv=request.data.get("cvv", ""),
+        )
+    except CheckoutUseCaseError as exc:
+        return Response({"detail": exc.detail}, status=exc.status_code)
+
+    return Response(result, status=status.HTTP_201_CREATED)
+
+@api_view(["PATCH", "POST"])
+def user_profile_update_view(request, user_id):
+    """Actualiza datos de perfil del usuario usando save(update_fields=...) compatible con DuckDB."""
+    user = User.objects.filter(user_id=user_id).first()
+    if user is None:
+        return Response(
+            {"detail": "Usuario no encontrado."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    update_fields = []
+
+    if "name" in request.data:
+        new_name = str(request.data.get("name") or "").strip()
+        if not new_name:
+            return Response(
+                {"detail": "El nombre de usuario no puede estar vacío."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if new_name != user.name:
+            if User.objects.filter(name=new_name).exclude(user_id=user.user_id).exists():
+                return Response(
+                    {"detail": "Ese nombre de usuario ya está en uso."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.name = new_name
+            update_fields.append("name")
+
+    if "password" in request.data:
+        new_password = str(request.data.get("password") or "").strip()
+        if new_password:
+            user.password = make_password(new_password)
+            update_fields.append("password")
+
+    if "distance" in request.data:
+        raw_dist = request.data.get("distance")
+        if raw_dist is None or raw_dist == "":
+            user.distance = None
+        else:
+            try:
+                user.distance = max(0, int(round(float(raw_dist))))
+            except (TypeError, ValueError):
+                return Response(
+                    {"detail": "La distancia debe ser un número válido en metros."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        update_fields.append("distance")
+
+    if update_fields:
+        with transaction.atomic():
+            user.save(update_fields=update_fields)
+
+    return Response(
+        {
+            "user_id": user.user_id,
+            "name": user.name,
+            "role": user.role,
+            "purchases": user.purchases,
+            "distance": user.distance,
+        },
         status=status.HTTP_200_OK,
     )

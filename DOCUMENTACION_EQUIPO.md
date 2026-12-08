@@ -27,6 +27,12 @@ El sistema corre en un **Pod de Podman** (`pod.yaml`) con 5 contenedores compart
 # Ver logs de un servicio (django, duckdb, redis, express, react-admin)
 ./pod.sh logs django
 
+# Detener el pod
+./pod.sh stop
+
+# Volver a iniciar el pod
+./pod.sh start
+
 # Detener y eliminar el Pod
 ./pod.sh down
 

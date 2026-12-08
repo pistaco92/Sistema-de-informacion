@@ -20,6 +20,11 @@ from .rf2_cart import (
     update_cart_item,
 )
 
+from .rf2_checkout import (
+    CheckoutUseCaseError,
+    checkout_cart,
+)
+
 __all__ = [
     "AuthUseCaseError",
     "CartUseCaseError",
@@ -34,4 +39,6 @@ __all__ = [
     "resolve_cart_user",
     "save_raw_cart",
     "update_cart_item",
+    "CheckoutUseCaseError",
+    "checkout_cart",
 ]

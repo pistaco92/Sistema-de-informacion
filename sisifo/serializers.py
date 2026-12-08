@@ -1,6 +1,8 @@
 import json
 
 from rest_framework import serializers
+from django.contrib.auth.hashers import make_password
+from django.db import connection
 
 from .models import (
     Category,
@@ -52,10 +54,48 @@ class CompositionSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
+
     class Meta:
         model = User
         fields = ["user_id", "name", "password", "role", "purchases", "distance"]
 
+    def create(self, validated_data):
+        if "password" in validated_data:
+            validated_data["password"] = make_password(validated_data["password"])
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if "password" in validated_data:
+            validated_data["password"] = make_password(validated_data["password"])
+
+        assignments = []
+        params = []
+
+        if "name" in validated_data:
+            assignments.append("name = %s")
+            params.append(validated_data["name"])
+        if "password" in validated_data:
+            assignments.append("password = %s")
+            params.append(validated_data["password"])
+        if "role" in validated_data:
+            assignments.append("role = %s")
+            params.append(validated_data["role"])
+        if "purchases" in validated_data:
+            assignments.append("purchases = %s")
+            params.append(validated_data["purchases"])
+        if "distance" in validated_data:
+            assignments.append("distance = %s")
+            params.append(validated_data["distance"])
+
+        if assignments:
+            params.append(instance.pk)
+            sql = f"UPDATE users SET {', '.join(assignments)} WHERE user_id = %s"
+            with connection.cursor() as cursor:
+                cursor.execute(sql, params)
+            instance.refresh_from_db()
+
+        return instance
 
 class RatingSerializer(serializers.ModelSerializer):
     class Meta:
@@ -155,3 +195,40 @@ class SesionSerializer(serializers.ModelSerializer):
             return json.loads(obj.response_times or "[]")
         except (TypeError, ValueError):
             return []
+
+class UserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
+
+    class Meta:
+        model = User
+        fields = ["user_id", "name", "password", "role", "purchases", "distance"]
+
+    def create(self, validated_data):
+        if "password" in validated_data:
+            validated_data["password"] = make_password(validated_data["password"])
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if "password" in validated_data:
+            validated_data["password"] = make_password(validated_data["password"])
+        return super().update(instance, validated_data)
+
+
+class DeliverySerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source="customer.name", read_only=True)
+    driver_name = serializers.CharField(source="driver.name", read_only=True)
+
+    class Meta:
+        model = Delivery
+        fields = [
+            "delivery_id",
+            "customer",
+            "customer_name",
+            "driver",
+            "driver_name",
+            "pay_method",
+            "state",
+            "datetime",
+            "est_delivery_time",
+            "real_delivery_time",
+        ]

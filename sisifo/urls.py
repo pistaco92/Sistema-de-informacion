@@ -23,6 +23,8 @@ from .views import (
     logout_view,
     signup_view,
     track_visit_view,
+    cart_checkout_view,
+    user_profile_update_view,
 )
 
 router = DefaultRouter()
@@ -43,6 +45,7 @@ urlpatterns = [
     path("auth/signup/", signup_view, name="auth-signup"),
     path("auth/login/", login_view, name="auth-login"),
     path("auth/logout/", logout_view, name="auth-logout"),
+    path("users/<int:user_id>/profile/", user_profile_update_view, name="user-profile-update"),
     path("kpis/", kpis_index, name="kpi-index"),
     path("kpis/<str:kpi_name>/", kpi_detail, name="kpi-detail"),
     path("visits/track/", track_visit_view, name="track-visit"),
@@ -53,6 +56,8 @@ urlpatterns = [
         cart_item_detail_view,
         name="cart-item-detail",
     ),
+    path("cart/checkout/", cart_checkout_view, name="cart-checkout"),
+    path("users/<int:user_id>/cart/checkout/", cart_checkout_view, name="user-cart-checkout"),
     path(
         "users/<int:user_id>/cart/",
         cart_detail_view,
