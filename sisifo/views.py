@@ -110,6 +110,32 @@ class DeliveryViewSet(viewsets.ModelViewSet):
         "real_delivery_time",
     ]
 
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        update_fields = []
+
+        if "state" in request.data and request.data.get("state"):
+            instance.state = str(request.data.get("state")).strip()
+            update_fields.append("state")
+
+        if "real_delivery_time" in request.data:
+            raw_real = request.data.get("real_delivery_time")
+            instance.real_delivery_time = (
+                int(raw_real) if raw_real is not None and raw_real != "" else None
+            )
+            update_fields.append("real_delivery_time")
+
+        if "pay_method" in request.data:
+            instance.pay_method = request.data.get("pay_method")
+            update_fields.append("pay_method")
+
+        if update_fields:
+            with transaction.atomic():
+                instance.save(update_fields=update_fields)
+
+        serializer = self.get_serializer(instance)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
 
 class PurchaseViewSet(viewsets.ModelViewSet):
     queryset = Purchase.objects.select_related(
